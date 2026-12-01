@@ -1,0 +1,12 @@
+name: anonrouter
+kind: model-provider
+version: "0.1.0"
+description: AnonRouter OpenAI-compatible model provider
+author: AnonRouter
+license: MIT
+requires_hermes: ">=0.23.5"
+requires_env:
+  - ANONROUTER_API_KEY
+provides_tools: []
+provides_hooks: []
+provides_middleware: []
