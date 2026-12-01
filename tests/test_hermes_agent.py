@@ -219,3 +219,71 @@ def test_aiagent_does_not_replay_after_server_drops_the_request(profile, server,
         assert len([r for r in server.requests if r["method"] == "POST"]) == 1
     finally:
         agent.close()
+
+
+def test_aiagent_does_not_replay_malformed_sse(profile, server, monkeypatch, tmp_path):
+    prepare(profile, server, monkeypatch, tmp_path)
+    from run_agent import AIAgent
+
+    server.malformed = True
+    agent = AIAgent(
+        provider="anonrouter",
+        model="acme/agent",
+        base_url=server.url,
+        api_key="ar_synthetic",
+        max_iterations=2,
+        enabled_toolsets=[],
+        quiet_mode=True,
+        skip_context_files=True,
+        skip_memory=True,
+        skip_background_review=True,
+        save_trajectories=False,
+        max_tokens=256,
+    )
+    try:
+        result = agent.run_conversation("hello", system_message="Answer briefly.")
+        assert result.get("error") or result.get("api_error"), result
+        assert len([r for r in server.requests if r["method"] == "POST"]) == 1
+    finally:
+        agent.close()
+
+
+def test_auxiliary_streaming_uses_protected_protocol(profile, server, monkeypatch, tmp_path):
+    prepare(profile, server, monkeypatch, tmp_path)
+    from agent.auxiliary_client import call_llm
+
+    from hermes_provider_anonrouter.transport import IncompleteInferenceError
+
+    stream = call_llm(
+        task="compression",
+        provider="anonrouter",
+        model="acme/agent",
+        base_url=server.url,
+        api_key="ar_synthetic",
+        messages=[{"role": "user", "content": "Summarize."}],
+        max_tokens=64,
+        timeout=2,
+        stream=True,
+    )
+    try:
+        assert list(stream)[0].choices[0].delta.content == "Test answer."
+    finally:
+        stream.close()
+    server.malformed = True
+    stream = call_llm(
+        task="compression",
+        provider="anonrouter",
+        model="acme/agent",
+        base_url=server.url,
+        api_key="ar_synthetic",
+        messages=[{"role": "user", "content": "Summarize."}],
+        max_tokens=64,
+        timeout=2,
+        stream=True,
+    )
+    try:
+        with pytest.raises(IncompleteInferenceError):
+            list(stream)
+    finally:
+        stream.close()
+    assert len([r for r in server.requests if r["method"] == "POST"]) == 2

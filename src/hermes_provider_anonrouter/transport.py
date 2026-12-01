@@ -1,7 +1,7 @@
 """Public HTTPX transport extension enforcing the inference settlement marker."""
 
 import httpx
-from openai import APIError, APIStatusError, OpenAI
+from openai import APIError, APIStatusError, OpenAI, Stream
 
 
 class AmbiguousInferenceError(RuntimeError):
@@ -10,6 +10,41 @@ class AmbiguousInferenceError(RuntimeError):
 
 class IncompleteInferenceError(AmbiguousInferenceError):
     """Inference ended without AnonRouter's settled SSE [DONE] event."""
+
+
+class ProtectedStream:
+    """The public stream protocol, with terminal handling of SDK parse failures."""
+
+    def __init__(self, stream):
+        self.stream = stream
+        self.response = stream.response
+        self._iterator = self._chunks()
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        return next(self._iterator)
+
+    def _chunks(self):
+        try:
+            yield from self.stream
+        except (APIError, httpx.TransportError, ValueError):
+            pass
+        else:
+            return
+        raise IncompleteInferenceError(
+            "AnonRouter could not validate the inference result; inspect usage before trying again"
+        )
+
+    def close(self):
+        self.stream.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        self.close()
 
 
 class SettledStream(httpx.SyncByteStream):
@@ -77,7 +112,8 @@ class AnonRouterTransport(httpx.BaseTransport):
 class AnonRouterClient(OpenAI):
     def request(self, *args, **kwargs):
         try:
-            return super().request(*args, **kwargs)
+            result = super().request(*args, **kwargs)
+            return ProtectedStream(result) if isinstance(result, Stream) else result
         except APIError as error:
             status = getattr(error, "status_code", None)
             if isinstance(error, APIStatusError) and status not in (408, 409) and status < 500:

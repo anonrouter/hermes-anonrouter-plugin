@@ -63,6 +63,7 @@ def server():
         tool_first = False
         content = "Test answer."
         post_handler = None
+        malformed = False
 
     state = State()
 
@@ -106,6 +107,8 @@ def server():
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             self.record(body)
+            if state.malformed:
+                return self.respond(200, b"data: not-json\n\n", "text/event-stream")
             if state.post_handler:
                 return state.post_handler(self, body)
             if state.redirect:

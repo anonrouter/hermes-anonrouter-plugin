@@ -22,6 +22,8 @@ Hermes's streaming error handler has a non-streaming 5xx probe before its outer 
 
 The first release requires `strict_client`, available in v0.23.5, so a client-construction failure cannot silently fall back to a client without the plugin's transport guarantees. Client resources close with their OpenAI client; cancellation does not turn into a retry.
 
+The public SDK stream is exposed through a small iterator/context-manager wrapper. It converts malformed SSE/SDK parse failures to the same terminal error, including in auxiliary streaming calls. This prevents malformed provider output from entering Hermes's transient stream retry path.
+
 ## Packaging
 
 ```sh
