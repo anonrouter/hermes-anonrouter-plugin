@@ -1,7 +1,7 @@
 name: anonrouter
 title: AnonRouter
 repo: https://github.com/anonrouter/hermes-anonrouter-plugin
-sha: dd4eeb6cb08ba07e4e3b80785fafe8ad629853dd
+sha: a97d78ab4d0224b79204664a73c5060797048ab4
 subdir: src/hermes_provider_anonrouter
 description: >-
   AnonRouter compatibility-mode inference with catalog-backed model capabilities.
