@@ -29,15 +29,21 @@ def test_small_output_cap_and_refresh(profile, server, monkeypatch):
     assert profile.model_capabilities == {}
 
 
-@pytest.mark.parametrize("status", [401, 403, 429, 500])
-def test_failed_refresh_clears_models_instead_of_advertising_stale_access(
-    profile, server, monkeypatch, status
-):
+@pytest.mark.parametrize("status", [401, 403])
+def test_auth_failure_clears_credential_specific_metadata(profile, server, monkeypatch, status):
     load(profile, server, monkeypatch)
     server.status = status
     assert profile.fetch_models(api_key="ar_synthetic", base_url=server.url) is None
     assert profile.model_capabilities == {}
     assert profile.fallback_models == ()
+
+
+@pytest.mark.parametrize("status", [429, 500])
+def test_transient_catalog_failure_preserves_last_good_metadata(profile, server, monkeypatch, status):
+    load(profile, server, monkeypatch)
+    server.status = status
+    assert profile.fetch_models(api_key="ar_synthetic", base_url=server.url) is None
+    assert profile.model_capabilities["acme/agent"]["context_window"] == 131072
 
 
 def test_missing_key_never_sends_catalog_request(profile, server):

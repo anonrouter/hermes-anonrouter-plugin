@@ -51,7 +51,7 @@ def test_finish_reason_without_done_is_incomplete_and_not_retried(profile, serve
                     model="acme/agent", messages=[{"role": "user", "content": "hello"}], stream=True
                 )
             )
-    assert len(server.requests) == 1
+    assert len([r for r in server.requests if r["method"] == "POST"]) == 1
 
 
 @pytest.mark.parametrize("status", [401, 402, 429])
@@ -63,7 +63,7 @@ def test_sdk_does_not_retry_error_responses(profile, server, status):
                 model="acme/agent", messages=[{"role": "user", "content": "hello"}]
             )
     assert error.value.status_code == status
-    assert len(server.requests) == 1
+    assert len([r for r in server.requests if r["method"] == "POST"]) == 1
 
 
 @pytest.mark.parametrize("status", [408, 409, 500, 503])
@@ -74,7 +74,7 @@ def test_ambiguous_sdk_errors_are_terminal_for_the_entire_hermes_stack(profile, 
             client.chat.completions.create(
                 model="acme/agent", messages=[{"role": "user", "content": "hello"}]
             )
-    assert len(server.requests) == 1
+    assert len([r for r in server.requests if r["method"] == "POST"]) == 1
 
 
 def test_inference_redirect_is_not_followed(profile, server):
@@ -84,7 +84,7 @@ def test_inference_redirect_is_not_followed(profile, server):
             client.chat.completions.create(
                 model="acme/agent", messages=[{"role": "user", "content": "hello"}]
             )
-    assert len(server.requests) == 1
+    assert len([r for r in server.requests if r["method"] == "POST"]) == 1
 
 
 def test_stream_can_be_cancelled_and_client_reused(profile, server):
@@ -97,7 +97,7 @@ def test_stream_can_be_cancelled_and_client_reused(profile, server):
         assert client.chat.completions.create(
             model="acme/agent", messages=[{"role": "user", "content": "next"}]
         ).choices
-    assert len(server.requests) == 2
+    assert len([r for r in server.requests if r["method"] == "POST"]) == 2
 
 
 def test_real_hermes_transport_two_turn_tool_loop(profile, server, monkeypatch):

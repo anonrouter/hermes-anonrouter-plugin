@@ -1,4 +1,6 @@
-"""Public HTTPX transport extension enforcing the inference settlement marker."""
+"""HTTPX policy wrapper preserving the caller's pools, TLS and proxy transports."""
+
+import json
 
 import httpx
 from openai import APIError, APIStatusError, OpenAI, Stream
@@ -27,12 +29,16 @@ class ProtectedStream:
         return next(self._iterator)
 
     def _chunks(self):
+        finished = False
         try:
-            yield from self.stream
+            for chunk in self.stream:
+                finished = finished or any(choice.finish_reason for choice in (chunk.choices or []))
+                yield chunk
         except (APIError, httpx.TransportError, ValueError):
             pass
         else:
-            return
+            if finished:
+                return
         raise IncompleteInferenceError(
             "AnonRouter could not validate the inference result; inspect usage before trying again"
         )
@@ -50,6 +56,8 @@ class ProtectedStream:
 class SettledStream(httpx.SyncByteStream):
     def __init__(self, response: httpx.Response):
         self.response = response
+        # Hermes's watchdog walks this chain to shut down the attempt's socket.
+        self._stream = response.stream
 
     def __iter__(self):
         try:
@@ -84,63 +92,79 @@ class SettledStream(httpx.SyncByteStream):
         self.response.close()
 
 
-class AnonRouterTransport(httpx.BaseTransport):
-    def __init__(self, inner: httpx.BaseTransport | None = None):
-        self.inner = inner if inner is not None else httpx.HTTPTransport(retries=0)
+def protect_response(response: httpx.Response) -> None:
+    """HTTPX response hook: leave the caller's transport/pool/proxy policy intact."""
+    request = response.request
+    if request.method != "POST" or not request.url.path.endswith("/chat/completions"):
+        return
+    if not response.is_success or json.loads(request.content).get("stream") is not True:
+        return
+    content_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if content_type != "text/event-stream":
+        response.close()
+        raise IncompleteInferenceError("AnonRouter returned a non-SSE response to streaming inference")
+    # Decode using the original response headers/stream. The outer response must
+    # not decode gzip again. Preserve network_stream extensions and the original
+    # _stream chain so Hermes can interrupt this exact request's socket.
+    inner = httpx.Response(
+        response.status_code,
+        headers=response.headers,
+        stream=response.stream,
+        extensions=response.extensions,
+        request=request,
+    )
+    response.stream = SettledStream(inner)
+    for header in ("content-encoding", "content-length"):
+        response.headers.pop(header, None)
 
-    def handle_request(self, request: httpx.Request) -> httpx.Response:
-        response = self.inner.handle_request(request)
-        if (
-            request.method == "POST"
-            and request.url.path.endswith("/chat/completions")
-            and response.is_success
-            and response.headers.get("content-type", "").split(";", 1)[0].strip() == "text/event-stream"
-        ):
-            response.request = request
-            headers = [
-                (k, v)
-                for k, v in response.headers.multi_items()
-                if k.lower() not in ("content-encoding", "content-length")
-            ]
-            return httpx.Response(response.status_code, headers=headers, stream=SettledStream(response))
-        return response
 
-    def close(self):
-        self.inner.close()
+def protect_http_client(client: httpx.Client) -> httpx.Client:
+    """Install only a public response hook; do not replace transports or mounts.
+
+    Besides retaining TLS/proxies/keepalive, this preserves Hermes's shared-pool
+    ownership ids, which would be lost behind a new transport wrapper.
+    """
+    hooks = client.event_hooks["response"]
+    if protect_response not in hooks:
+        hooks.append(protect_response)
+    client.follow_redirects = False
+    return client
 
 
 class AnonRouterClient(OpenAI):
     def request(self, *args, **kwargs):
+        terminal_error = AmbiguousInferenceError
         try:
             result = super().request(*args, **kwargs)
             return ProtectedStream(result) if isinstance(result, Stream) else result
         except APIError as error:
             status = getattr(error, "status_code", None)
+            if isinstance(error.__cause__, IncompleteInferenceError):
+                terminal_error = IncompleteInferenceError
             if isinstance(error, APIStatusError) and status not in (408, 409) and status < 500:
                 raise
+        except IncompleteInferenceError:
+            # The SDK can wrap a transport exception as APIConnectionError; the
+            # outer terminal error must carry no retryable exception context.
+            terminal_error = IncompleteInferenceError
         # Raise outside the handler: Hermes inspects __context__ even when a
         # traceback suppresses it. Retaining the SDK error would trigger its
         # streaming 5xx probe before our provider classifier can stop the replay.
-        raise AmbiguousInferenceError(
-            "AnonRouter inference outcome is uncertain; inspect usage before trying again"
-        )
+        raise terminal_error("AnonRouter inference outcome is uncertain; inspect usage before trying again")
 
 
 def classify_api_error(error, *, status_code=None, **context):
     """Do not repeat requests whose paid-generation outcome may be unknown."""
-    if (
-        isinstance(error, (AmbiguousInferenceError, httpx.TransportError))
-        or status_code in (408, 409)
-        or (isinstance(status_code, int) and status_code >= 500)
-        or type(error).__name__ in ("APIConnectionError", "APITimeoutError", "IncompleteInferenceError")
-    ):
-        return {
-            "reason": "incomplete_response",
-            "retryable": False,
-            "should_fallback": False,
-            "should_rotate_credential": False,
-            "error_context": {
-                "message": "AnonRouter request outcome may be billable. Inspect usage before retrying."
-            },
-        }
-    return None
+    if isinstance(status_code, int) and 400 <= status_code < 500 and status_code not in (408, 409):
+        return None
+    # This includes Hermes-owned TimeoutError, StreamLifetimeExceeded and
+    # EmptyStreamError: none proves that a paid generation did not start.
+    return {
+        "reason": "incomplete_response",
+        "retryable": False,
+        "should_fallback": False,
+        "should_rotate_credential": False,
+        "error_context": {
+            "message": "AnonRouter request outcome may be billable. Inspect usage before retrying."
+        },
+    }

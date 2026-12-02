@@ -1,6 +1,6 @@
 # Development
 
-The plugin extends the public `ProviderProfile` API. It never patches Hermes core. The provider supplies an OpenAI client subclass and an HTTPX transport to prevent ambiguous paid-request replays and require the inference settlement event.
+The plugin extends the public `ProviderProfile` API. It never patches Hermes core. The provider supplies an OpenAI client subclass and an HTTPX response hook to enforce the inference settlement event while retaining the caller's transports and proxy/TLS policy. Terminal classification prevents outer recovery replays; the core lifetime-watchdog limitation is described in README.md and SECURITY.md.
 
 ## Tests against Hermes
 
@@ -22,7 +22,7 @@ Hermes's streaming error handler has a non-streaming 5xx probe before its outer 
 
 The first release requires `strict_client`, available in v0.23.5, so a client-construction failure cannot silently fall back to a client without the plugin's transport guarantees. Client resources close with their OpenAI client; cancellation does not turn into a retry.
 
-The public SDK stream is exposed through a small iterator/context-manager wrapper. It converts malformed SSE/SDK parse failures to the same terminal error, including in auxiliary streaming calls. This prevents malformed provider output from entering Hermes's transient stream retry path.
+The public SDK stream is exposed through a small iterator/context-manager wrapper. It converts malformed SSE/SDK parse failures to the same terminal error, including in auxiliary streaming calls. A public HTTPX response hook rejects non-SSE streaming responses and preserves the network-stream extension and inner stream chain. No transport replacement means Hermes's socket cancellation and shared-pool ownership remain intact.
 
 ## Packaging
 
@@ -45,3 +45,11 @@ python3 scripts/prepare_submission.py --sha <published-full-commit-sha>
 The generated entry uses `tier: community`. Ask Nous maintainers to consider Verified vendor status; do not assign an elevated tier yourself. Each later version needs a new reviewed catalog SHA bump. See the [catalog admission rules](https://hermes-agent.nousresearch.com/docs/developer-guide/plugins/catalog-submission).
 
 Before promotion, run a separately authorized, capped live smoke test using a dedicated compatibility-enabled inference key. Local protocol tests prove client behavior, not production model availability or provider quality.
+
+## Independent-review regression tests
+
+The review's replay and metadata reproductions are ported into `tests/test_watchdogs.py`, `tests/test_metadata_startup.py` and `tests/test_http_policy.py`. They use real Hermes AIAgent/CLI calls, synthetic keys and loopback servers. Watchdog cases are marked `slow`; run them with `scripts/run_tests.sh /absolute/path/to/plugin/tests/test_watchdogs.py`. Ordinary runs include them.
+
+The lifetime test using default internal retries is a strict expected failure, retained to expose the unresolved Hermes core behavior. It must not be counted as a passing no-replay test. The supported `HERMES_STREAM_RETRIES=0` workaround has a separate one-POST test. Metadata cases include a fresh `hermes chat -q` subprocess, explicit config base URL, expired catalog with transient failure, unknown reasoning metadata, invalid override and credential rotation. HTTP policy tests preserve the caller's actual pool/proxy objects and exercise Hermes's socket abort helper.
+
+Submission files remain the previously approved draft/pin until the owner approves a new pin. The current repository is private; do not publish, push or submit without explicit authorization. The public Hermes setup guide's vision advice and submission README's historical public/tmp wording need separate correction before any catalog submission.

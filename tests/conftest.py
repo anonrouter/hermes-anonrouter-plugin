@@ -3,6 +3,7 @@
 import json
 import os
 import sys
+import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -12,8 +13,16 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 # Run via the Hermes test runner; do not read the owner's Hermes configuration.
-os.environ["HERMES_HOME"] = str(ROOT / "evidence" / "test-home")
+_collection_home = tempfile.TemporaryDirectory(prefix="hermes-plugin-collection-")
+os.environ["HERMES_HOME"] = _collection_home.name
 os.environ["HERMES_TEST_MODE"] = "1"
+
+
+@pytest.fixture(autouse=True)
+def isolated_home(monkeypatch, tmp_path):
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "hermes"))
+    monkeypatch.delenv("ANONROUTER_API_KEY", raising=False)
+    monkeypatch.delenv("ANONROUTER_BASE_URL", raising=False)
 
 
 def model_row(model_id="acme/agent", **changes):
@@ -39,6 +48,65 @@ def model_row(model_id="acme/agent", **changes):
     return row
 
 
+def posts(server):
+    return [r for r in server.requests if r["method"] == "POST"]
+
+
+def sse(obj):
+    return b"data: " + json.dumps(obj).encode() + b"\n\n"
+
+
+def chunk(model, delta, finish=None):
+    return {
+        "id": "chatcmpl-review",
+        "created": 1,
+        "model": model,
+        "object": "chat.completion.chunk",
+        "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
+    }
+
+
+def prepare_agent(profile, server, monkeypatch, tmp_path, *, warm=True, model_extra="", agent_extra=""):
+    from providers import register_provider
+
+    monkeypatch.setenv("ANONROUTER_BASE_URL", server.url)
+    monkeypatch.setenv("ANONROUTER_API_KEY", "ar_synthetic")
+    home = tmp_path / "hermes"
+    home.mkdir(exist_ok=True)
+    (home / "config.yaml").write_text(
+        "model:\n  provider: anonrouter\n  default: acme/agent\n  context_length: 131072\n"
+        + model_extra
+        + "agent:\n  max_turns: 3\n"
+        + agent_extra
+        + "compression:\n  enabled: false\nmemory:\n  memory_enabled: false\n  user_profile_enabled: false\n"
+    )
+    if warm:
+        profile.fetch_models(api_key="ar_synthetic", base_url=server.url)
+    register_provider(profile)
+
+
+def make_agent(server, **kwargs):
+    from run_agent import AIAgent
+
+    options = dict(
+        provider="anonrouter",
+        api_mode="chat_completions",
+        model="acme/agent",
+        base_url=server.url,
+        api_key="ar_synthetic",
+        max_iterations=2,
+        enabled_toolsets=[],
+        quiet_mode=True,
+        skip_context_files=True,
+        skip_memory=True,
+        skip_background_review=True,
+        save_trajectories=False,
+        max_tokens=256,
+    )
+    options.update(kwargs)
+    return AIAgent(**options)
+
+
 @pytest.fixture
 def profile(monkeypatch, tmp_path):
     from hermes_provider_anonrouter.profile import AnonRouterProfile
@@ -56,6 +124,7 @@ def server():
         requests = []
         catalog = {"data": [model_row()]}
         status = 200
+        catalog_status = None
         redirect = None
         done = True
         compressed = False
@@ -66,6 +135,7 @@ def server():
         malformed = False
 
     state = State()
+    state.stop = threading.Event()
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -102,7 +172,10 @@ def server():
             if state.redirect:
                 self.respond(307, b"", extra={"Location": state.redirect})
             else:
-                self.respond(state.status, json.dumps(state.catalog).encode())
+                self.respond(
+                    state.status if state.catalog_status is None else state.catalog_status,
+                    json.dumps(state.catalog).encode(),
+                )
 
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -110,7 +183,10 @@ def server():
             if state.malformed:
                 return self.respond(200, b"data: not-json\n\n", "text/event-stream")
             if state.post_handler:
-                return state.post_handler(self, body)
+                try:
+                    return state.post_handler(self, body)
+                except OSError:
+                    return
             if state.redirect:
                 return self.respond(307, b"", extra={"Location": state.redirect})
             if state.status != 200:
@@ -170,12 +246,14 @@ def server():
             self.respond(200, raw, "text/event-stream", extra)
 
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    httpd.daemon_threads = True
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
     state.url = f"http://127.0.0.1:{httpd.server_port}/v1"
     try:
         yield state
     finally:
+        state.stop.set()
         httpd.shutdown()
         httpd.server_close()
         thread.join(5)

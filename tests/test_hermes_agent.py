@@ -133,6 +133,7 @@ def test_real_auxiliary_resolver_uses_protected_client(profile, server, monkeypa
     )
     assert result.choices[0].message.content == "Test answer."
     assert len([r for r in server.requests if r["method"] == "POST"]) == 1
+    assert server.requests[-1]["body"].get("max_tokens") == 64
 
 
 @pytest.mark.parametrize("tool_first", [False, True])
