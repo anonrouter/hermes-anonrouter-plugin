@@ -12,3 +12,9 @@ The submission adds only `plugin-catalog/anonrouter.yaml`, pinning public releas
 - `VALIDATION.md`: release evidence and test scope.
 
 Only Nous maintainers assign Official or Verified status. Future plugin changes require a new reviewed commit pin.
+
+Submitted PR: https://github.com/NousResearch/hermes-agent/pull/162692
+
+Public release: https://github.com/anonrouter/hermes-anonrouter-plugin/releases/tag/v0.1.0
+
+The catalog PR is pending Nous review. The short-name install and Verified designation are not available until accepted.

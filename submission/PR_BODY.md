@@ -28,7 +28,7 @@ The plugin has no telemetry, background workers, shell commands, file reads/writ
 - Wire tests for fragmented/compressed SSE, missing settlement, cancellation, redirects, reasoning and catalog eligibility.
 - Real-agent tests count actual POSTs for ambiguous 5xx, incomplete/malformed SSE, non-SSE 200 responses and stalled streaming/non-streaming requests. They exercise socket cancellation, cold/expired metadata, config-only endpoints and auxiliary timeout with a configured fallback. Lifetime tests verify three POSTs for a two-retry budget and one POST with retries disabled.
 - `hermes plugins validate ... --install-deps`: passed, security scan safe, no core overrides or undocumented imports. The expected isolation note is in-process only because `create_client` returns a live SDK client.
-- `scripts/validate_plugin_catalog.py`: passed for this entry.
+- `scripts/validate_plugin_catalog.py`: passed for this entry. The complete upstream `catalog_validate_pinned_entries.py` gate also passed against current upstream main: exact-pin clone, plugin validation, self-updater and payload checks.
 - GitHub installation at the exact pin: installed, enabled, all seven files match; installed-plugin admission validation passed. Fresh-process discovery is covered by the regression suite.
 - Ruff lint/format and wheel/source distribution builds: passed.
 - [Release Linux GitHub Actions](https://github.com/anonrouter/hermes-anonrouter-plugin/actions/runs/46790593206): pinned-Hermes tests, validation, lint, formatting and builds passed.

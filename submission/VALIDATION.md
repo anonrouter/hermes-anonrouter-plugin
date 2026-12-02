@@ -20,4 +20,6 @@ Fresh GitHub install at the exact pin succeeded and enabled the provider. All se
 
 Pristine release export passed the upstream executable-payload scanner. Built-wheel entry point imports and registers AnonRouter successfully.
 
-Linux release workflow also passed all 111 tests with zero failures. Structural catalog validation passed on current upstream main. The full upstream pinned-source shell gate is Linux-specific (this Mac lacks its GNU `timeout` command); the catalog PR CI runs that gate on Linux.
+Linux release workflow also passed all 111 tests with zero failures. Structural catalog validation passed on current upstream main. After provisioning GNU `timeout`, the complete upstream pinned-source gate passed on this Mac against current upstream main (`f52a8270`): exact-pin clone, load/capability validation, self-updater checks and executable-payload scan.
+
+Submitted for review: https://github.com/NousResearch/hermes-agent/pull/162692 . Upstream checks/reviews were not yet reported at the final readback; local gate success is separate from maintainer approval.
