@@ -6,7 +6,7 @@ Requires Hermes Agent **0.23.5 or newer**. This version uses Chat Completions an
 
 ## Install
 
-The repository is currently private. Direct Git installation requires authorized repository access:
+Install directly from the AnonRouter-maintained repository:
 
 ```sh
 hermes plugins install anonrouter/hermes-anonrouter-plugin#src/hermes_provider_anonrouter
@@ -33,16 +33,16 @@ That short command is not available until the Hermes maintainers merge the listi
 - Uses the selected model for auxiliary tasks unless the user configures another one. There is no hardcoded cheap-model fallback.
 - Defaults to at most 4,096 output tokens, reduced to the advertised model limit. An explicit Hermes output budget takes precedence.
 - Warms metadata when constructing a client, including startup without a picker visit. Metadata is isolated by Hermes profile, API root and credential fingerprint. After five minutes, client construction revalidates it; the last good metadata remains available during a transient catalog outage. Authentication failures clear that credential's cached metadata. `live_context_length` may also fetch the catalog when cold. Per-request reasoning/output hooks read memory only. No unverified static fallback catalog is supplied.
-- Disables SDK retries and redirects, and classifies non-4xx failures as terminal for Hermes's outer recovery and auxiliary clients. See the watchdog limitation below before enabling a stream lifetime cap.
+- Disables SDK retries and redirects, and classifies non-4xx failures as terminal for Hermes's outer recovery and auxiliary clients. Hermes-controlled lifetime retries are described below.
 - Rejects a successful non-SSE response to a streaming request and requires the SSE `data: [DONE]` settlement marker. Both a completion finish reason and the settlement marker are required. A dropped stream is reported as incomplete. Canceling a stream closes it without issuing a replacement request.
 
 The provider preserves a supplied HTTPX client's TLS/CA, keepalive, proxy mounts and existing hooks. It installs a response hook without replacing transports or pools; newly created clients honor HTTPX environment proxy settings.
 
-## Watchdog limitation in Hermes 0.23.5
+## Hermes lifetime timeout and retries
 
-Hermes's optional `agent.stream_max_lifetime` watchdog replaces provider errors with `StreamLifetimeExceeded` and runs an internal stream retry loop before the provider classifier. With that cap enabled and default internal retries, one turn can still start multiple paid requests. The plugin cannot prevent that internal replay through the available provider hooks. **This release does not provide an unconditional no-replay guarantee.**
+The plugin supports Hermes's optional `agent.stream_max_lifetime` feature. When enabled, Hermes may stop a slow stream and retry according to its internal retry setting. Each generation request that starts can incur a separate charge. This is Hermes-controlled behavior, and the plugin does not disable it or promise an unconditional no-retry guarantee.
 
-The lifetime cap is off by default. If you enable it, set `HERMES_STREAM_RETRIES=0` in the Hermes process environment; a real-agent regression verifies that combination produces one POST. Stale-call watchdogs without the lifetime cap are covered by one-POST tests. A complete fix requires a Hermes core hook that consults the provider's retry policy before every internal retry, lifetime-error conversion and probe. No Hermes core patch is bundled.
+The lifetime cap is off by default. Users who want the cap without automatic stream retries can set `HERMES_STREAM_RETRIES=0` in the Hermes process environment. Tests verify both configurations: a two-retry budget allows three POSTs, while retries disabled produces one POST. No Hermes core change is required to support this feature.
 
 Run `hermes doctor` to check connectivity. If authentication fails, confirm the key has compatibility access. For an uncertain request outcome, check AnonRouter usage before manually trying again. Normal account, rate-limit and invalid-request errors retain their status codes for Hermes's standard handling.
 

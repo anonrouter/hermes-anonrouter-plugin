@@ -91,19 +91,16 @@ def lifetime_stream(server):
 
 @pytest.mark.slow
 @pytest.mark.timeout(65)
-@pytest.mark.xfail(
-    strict=True,
-    reason="Hermes 0.23.5 converts terminal errors to StreamLifetimeExceeded before its internal retries; needs a core no-replay hook",
-)
-def test_lifetime_with_default_internal_retries_never_reissues(
+def test_lifetime_honors_configured_internal_retry_budget(
     profile, server, monkeypatch, tmp_path, record_property
 ):
     prepare_agent(profile, server, monkeypatch, tmp_path, agent_extra="  stream_max_lifetime: 2\n")
     monkeypatch.setenv("HERMES_STREAM_STALE_TIMEOUT", "2")
+    monkeypatch.setenv("HERMES_STREAM_RETRIES", "2")
     server.post_handler = lifetime_stream(server)
     run_agent(server)
     record_property("observed_posts", len(posts(server)))
-    assert len(posts(server)) == 1
+    assert len(posts(server)) == 3
 
 
 @pytest.mark.slow

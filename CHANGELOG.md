@@ -14,4 +14,4 @@
 - Reject successful non-SSE streaming responses and classify non-4xx watchdog failures terminal.
 - Warm and retain credential-specific catalog metadata, including config-only endpoints and cold CLI startup.
 - Forward auxiliary output limits and handle invalid endpoint metadata without crashing picker surfaces.
-- Retain and document the unresolved core lifetime-watchdog replay case and tested retries-disabled workaround.
+- Document supported Hermes lifetime retries, their separate billing, and the optional retries-disabled configuration.

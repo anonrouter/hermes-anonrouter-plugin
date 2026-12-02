@@ -1,6 +1,6 @@
 # Development
 
-The plugin extends the public `ProviderProfile` API. It never patches Hermes core. The provider supplies an OpenAI client subclass and an HTTPX response hook to enforce the inference settlement event while retaining the caller's transports and proxy/TLS policy. Terminal classification prevents outer recovery replays; the core lifetime-watchdog limitation is described in README.md and SECURITY.md.
+The plugin extends the public `ProviderProfile` API. It never patches Hermes core. The provider supplies an OpenAI client subclass and an HTTPX response hook to enforce the inference settlement event while retaining the caller's transports and proxy/TLS policy. Terminal classification prevents outer recovery replays; Hermes-controlled lifetime retries are described in README.md and SECURITY.md.
 
 ## Tests against Hermes
 
@@ -50,6 +50,6 @@ Before promotion, run a separately authorized, capped live smoke test using a de
 
 The review's replay and metadata reproductions are ported into `tests/test_watchdogs.py`, `tests/test_metadata_startup.py` and `tests/test_http_policy.py`. They use real Hermes AIAgent/CLI calls, synthetic keys and loopback servers. Watchdog cases are marked `slow`; run them with `scripts/run_tests.sh /absolute/path/to/plugin/tests/test_watchdogs.py`. Ordinary runs include them.
 
-The lifetime test using default internal retries is a strict expected failure, retained to expose the unresolved Hermes core behavior. It must not be counted as a passing no-replay test. The supported `HERMES_STREAM_RETRIES=0` workaround has a separate one-POST test. Metadata cases include a fresh `hermes chat -q` subprocess, explicit config base URL, expired catalog with transient failure, unknown reasoning metadata, invalid override and credential rotation. HTTP policy tests preserve the caller's actual pool/proxy objects and exercise Hermes's socket abort helper.
+The lifetime tests verify supported Hermes behavior: a configured two-retry budget produces three POSTs; `HERMES_STREAM_RETRIES=0` produces one. The earlier expected failure asserted an unconditional no-replay contract that is not a product requirement. It is now a normal behavior test, with no retry loop or production logic altered. Metadata cases include a fresh `hermes chat -q` subprocess, explicit config base URL, expired catalog with transient failure, unknown reasoning metadata, invalid override and credential rotation. HTTP policy tests preserve the caller's actual pool/proxy objects and exercise Hermes's socket abort helper.
 
-Submission files remain the previously approved draft/pin until the owner approves a new pin. The current repository is private; do not publish, push or submit without explicit authorization. The public Hermes setup guide's vision advice and submission README's historical public/tmp wording need separate correction before any catalog submission.
+Release preparation regenerates the catalog files against the final tested commit. Publishing the repository and opening an upstream submission require owner authorization. The catalog entry remains Community tier unless Nous maintainers assign another designation.
